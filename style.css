@@ -76,11 +76,3 @@ h1{margin:0 0 6px;font-size:22px;letter-spacing:.3px}
 }
 .refresh:hover{color:var(--txt);border-color:var(--cyan);background:rgba(29,44,70,.8)}
 .refresh:active{transform:scale(.94)}
-
-/* Уведомления */
-.notify-row{margin-top:16px;padding-top:16px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px;align-items:center}
-.notify-btn{padding:11px 18px;border-radius:11px;font-size:13.5px;font-weight:600;color:#fff;background:var(--grad);border:none;cursor:pointer;box-shadow:0 8px 20px rgba(91,108,255,.3);font-family:inherit;transition:transform .12s}
-.notify-btn:hover{transform:translateY(-1px)}
-.notify-btn.on{background:rgba(163,230,53,.14);color:#DCF7B4;border:1px solid rgba(163,230,53,.5);box-shadow:none}
-.notify-btn[disabled]{opacity:.5;cursor:default;pointer-events:none}
-.notify-hint{font-size:11.5px;color:var(--dim);text-align:center;line-height:1.4;max-width:280px}
