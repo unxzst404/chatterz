@@ -1,21 +1,16 @@
-// app.js — статус туннеля с GH Pages
-// unxzst404/chatterz
+// app.js — статус туннеля с GH Pages (PWA)
 const OWNER  = "unxzst404";
 const REPO   = "chatterz";
 const FILE   = "chat-status.json";
 const BRANCH = "main";
 
-const STATUS_BASE = `https://${OWNER}.github.io/${REPO}`;
-const VAPID_URL = "https://";  // подставляется из currentTunnelUrl
-let currentTunnelUrl = null;
-
 const API_URL = `https://api.github.com/repos/${OWNER}/${REPO}/contents/${FILE}?ref=${BRANCH}`;
 const RAW_URL = `https://raw.githubusercontent.com/${OWNER}/${REPO}/${BRANCH}/${FILE}`;
 
-const POLL_MS    = 60_000;
-const STALE_SEC  = 5 * 60;      // файл старше 5 мин → «возможно устарел»
-const LIVE_TTL   = 5_000;       // таймаут live-проверки /api/health
-const API_TTL    = 8_000;       // таймаут запроса к GitHub API
+const POLL_MS    = 60_000;       // опрос статуса
+const STALE_SEC  = 5 * 60;       // файл старше 5 мин → «возможно устарел»
+const LIVE_TTL   = 5_000;        // таймаут live-проверки /api/health
+const API_TTL    = 8_000;        // таймаут запроса к GitHub API
 
 async function fetchFresh() {
   const ctrl = new AbortController();
@@ -82,7 +77,6 @@ function render(st) {
   }
 
   const base = safeBase(st.url);
-  if (base) currentTunnelUrl = base;
   const age  = (Date.now() / 1000) - st.updated;
   const ago  = agoText(st.updated);
 
@@ -105,7 +99,6 @@ function render(st) {
       btn.onclick = () => location.href = base + "/chat";
       return;
     }
-    // Live-проверки ещё нет — ориентируемся по свежести файла
     if (age < STALE_SEC) {
       wrap.dataset.state = "on";
       badge.textContent = "доступен";
@@ -167,157 +160,16 @@ async function refreshNow() {
 
 document.getElementById("refreshBtn").onclick = refreshNow;
 
-/* ── Web Push ── */
-const U = {
-  supported: "serviceWorker" in navigator && "PushManager" in window,
-  reg: null,
-  sub: null,
-};
-
-function urlB64ToU8(s) {
-  const pad = "=".repeat((4 - s.length % 4) % 4);
-  const b64 = (s + pad).replace(/-/g, "+").replace(/_/g, "/");
-  const raw = atob(b64);
-  const u = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) u[i] = raw.charCodeAt(i);
-  return u;
-}
-
-async function ensureSW() {
-  if (!U.supported) return null;
-  if (U.reg) return U.reg;
-  U.reg = await navigator.serviceWorker.register("/chatterz/sw.js", { scope: "/chatterz/" });
-  await navigator.serviceWorker.ready;
-  return U.reg;
-}
-
-async function fetchVapid() {
-  if (!currentTunnelUrl) throw new Error("сервер недоступен");
-  const r = await fetch(currentTunnelUrl + "/api/vapid-key", { cache: "no-store" });
-  if (!r.ok) throw new Error("VAPID " + r.status);
-  const d = await r.json();
-  return d.key;
-}
-
-async function subscribePush() {
-  if (Notification.permission === "denied") {
-    throw new Error("уведомления запрещены в настройках браузера");
-  }
-  if (Notification.permission !== "granted") {
-    const p = await Notification.requestPermission();
-    if (p !== "granted") throw new Error("разрешение не выдано");
-  }
-  const reg = await ensureSW();
-  if (!reg) throw new Error("Service Worker не поддерживается");
-
-  let sub = await reg.pushManager.getSubscription();
-  if (!sub) {
-    const key = await fetchVapid();
-    sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlB64ToU8(key),
-    });
-  }
-  U.sub = sub;
-
-  if (!currentTunnelUrl) throw new Error("сервер недоступен");
-  const r = await fetch(currentTunnelUrl + "/api/push-subscribe", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(sub.toJSON()),
-  });
-  if (!r.ok) throw new Error("subscribe " + r.status);
-  return sub;
-}
-
-async function unsubscribePush() {
-  const reg = await ensureSW();
-  if (!reg) return;
-  const sub = await reg.pushManager.getSubscription();
-  if (sub) {
-    try {
-      await fetch(currentTunnelUrl + "/api/push-unsubscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ endpoint: sub.endpoint }),
-      });
-    } catch (e) {}
-    await sub.unsubscribe();
-  }
-  U.sub = null;
-}
-
-function paintNotifyBtn() {
-  const row = document.getElementById("notifyRow");
-  const btn = document.getElementById("notifyBtn");
-  const hint = document.getElementById("notifyHint");
-  if (!row || !btn) return;
-
-  if (!U.supported) {
-    row.hidden = true;
-    return;
-  }
-  row.hidden = false;
-
-  const perm = Notification.permission;
-  if (perm === "denied") {
-    btn.textContent = "Уведомления запрещены";
-    btn.classList.remove("on");
-    btn.disabled = true;
-    hint.textContent = "Разрешите уведомления в настройках сайта (значок замка в адресной строке)";
-    return;
-  }
-  if (U.sub) {
-    btn.textContent = "Уведомления включены";
-    btn.classList.add("on");
-    btn.disabled = false;
-    hint.textContent = "Можно закрыть страницу — push придут на это устройство";
-  } else {
-    btn.textContent = "Включить уведомления";
-    btn.classList.remove("on");
-    btn.disabled = false;
-    hint.textContent = "Push о новых сообщениях в чате — приходят даже при закрытой вкладке";
-  }
-}
-
-async function refreshNotifyState() {
-  if (!U.supported) return;
-  try {
-    const reg = await ensureSW();
-    if (reg) U.sub = await reg.pushManager.getSubscription();
-  } catch (e) {}
-  paintNotifyBtn();
-}
-
-document.addEventListener("DOMContentLoaded", () => {
-  const btn = document.getElementById("notifyBtn");
-  if (!btn) return;
-
-  btn.onclick = async () => {
-    btn.disabled = true;
-    const old = btn.textContent;
-    btn.textContent = "…";
-    try {
-      if (U.sub) {
-        await unsubscribePush();
-        paintNotifyBtn();
-      } else {
-        await subscribePush();
-        paintNotifyBtn();
-      }
-    } catch (e) {
-      btn.textContent = old;
-      alert("Не удалось: " + e.message);
-    } finally {
-      btn.disabled = false;
-      paintNotifyBtn();
-    }
-  };
-
-  refreshNotifyState();
-});
-
 tick();
 setInterval(() => {
   if (document.visibilityState === "visible") tick();
 }, POLL_MS);
+
+/* Одноразовая чистка: снимаем ранее зарегистрированные Service Worker
+   (остались от попытки Web Push). Ничего не кеширует и не мешает.
+   Если у пользователя их не было — просто пустой проход. */
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.getRegistrations()
+    .then(regs => regs.forEach(r => r.unregister().catch(() => {})))
+    .catch(() => {});
+}
