@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ночная линия — приватный чат</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="card">
+  <h1>Ночная линия</h1>
+  <p class="sub">Приватный чат с оператором</p>
+
+  <div class="status" id="statusWrap" data-state="init">
+    <span class="dot"></span>
+    <span class="badge" id="statusBadge">проверяем…</span>
+    <span class="detail" id="statusDetail"></span>
+  </div>
+
+  <div class="buttons">
+    <button class="open" id="openBtn" disabled>Открыть чат</button>
+    <button class="refresh" id="refreshBtn" title="Обновить статус" aria-label="Обновить статус">↻</button>
+  </div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
