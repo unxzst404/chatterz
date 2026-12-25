@@ -4,10 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ночная линия — приватный чат</title>
-<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#070B14">
+<meta name="description" content="Ночная линия — приватный чат с оператором в реальном времени.">
+
+<!-- PWA -->
 <link rel="manifest" href="manifest.json">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ночная линия">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main class="card">
@@ -21,14 +29,9 @@
   </div>
 
   <div class="buttons">
-  <button class="open" id="openBtn" disabled>Открыть чат</button>
-  <button class="refresh" id="refreshBtn" title="Обновить статус" aria-label="Обновить статус">↻</button>
-</div>
-
-<div class="notify-row" id="notifyRow" hidden>
-  <button class="notify-btn" id="notifyBtn">Включить уведомления</button>
-  <div class="notify-hint" id="notifyHint"></div>
-</div>
+    <button class="open" id="openBtn" disabled>Открыть чат</button>
+    <button class="refresh" id="refreshBtn" title="Обновить статус" aria-label="Обновить статус">↻</button>
+  </div>
 </main>
 <script src="app.js"></script>
 </body>
