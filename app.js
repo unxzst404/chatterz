@@ -1,7 +1,7 @@
 // app.js — статус туннеля с GH Pages
 // Поменяй OWNER/REPO/FILE/BRANCH на свои
 const OWNER = "unxzst404";
-const REPO  = "unxzst404.github.io";
+const REPO  = "chatterz";
 const FILE  = "chat-status.json";
 const BRANCH = "main";
 
