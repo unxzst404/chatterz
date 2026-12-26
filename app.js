@@ -16,12 +16,8 @@ const API_TTL        = 8_000;
 
 let redirecting = false;
 let lastFreshAt = 0;
-let deferredPrompt = null;
 
-window.addEventListener("beforeinstallprompt", e => {
-  e.preventDefault();
-  deferredPrompt = e;
-});
+function dp() { return window.__deferredPrompt || null; }
 
 /* ── Web Push: SW + подписка ─────────────────────────────────────────────── */
 function urlB64ToU8(s) {
@@ -91,6 +87,21 @@ function canUsePush() {
       && Notification.permission !== "denied";
 }
 
+function manualInstallHint() {
+  const ua = navigator.userAgent;
+  const isIOS = /iPad|iPhone|iPod/.test(ua)
+    || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isFirefox = /Firefox\//.test(ua);
+  const isMacSafari = /Safari\//.test(ua)
+    && !/Chrome|Chromium|Edg\//.test(ua)
+    && !isFirefox
+    && /Macintosh/.test(ua);
+  if (isIOS) return "Нажмите «Поделиться» → «На экран Домой».";
+  if (isMacSafari) return "Меню «Файл» → «Добавить в Dock».";
+  if (isFirefox) return "Меню ⋮ → «Установить».";
+  return "Меню браузера (⋮) → «Установить приложение» или «Добавить на главный экран».";
+}
+
 function showRedirectProgress() {
   render("on", "Чат доступен", "Переходим…");
   document.getElementById("progress").hidden = false;
@@ -132,38 +143,47 @@ function showPushStep(base) {
 }
 
 function showPwaStep(base) {
-  document.getElementById("onboardTitle").textContent = "Установите приложение";
-  document.getElementById("onboardText").textContent =
-    "Так чат будет открываться с рабочего стола — как обычное приложение.";
+  const titleEl = document.getElementById("onboardTitle");
+  const textEl  = document.getElementById("onboardText");
+  const cta     = document.getElementById("onboardCta");
+  const closeBtn = document.getElementById("onboardClose");
 
-  const cta = document.getElementById("onboardCta");
+  const goNext = () => {
+    if (canUsePush()) showPushStep(base);
+    else finishOnboarding(base);
+  };
+
+  titleEl.textContent = "Установите приложение";
+  textEl.textContent = "Так чат будет открываться с рабочего стола — как обычное приложение.";
   cta.disabled = false;
   cta.textContent = "Установить";
+
   cta.onclick = async () => {
-    cta.disabled = true;
-    try {
-      if (deferredPrompt) {
-        deferredPrompt.prompt();
-        await deferredPrompt.userChoice;
-        deferredPrompt = null;
-      }
-    } catch (e) {}
-    cta.disabled = false;
-    if (canUsePush()) showPushStep(base);
-    else finishOnboarding(base);
+    const p = dp();
+    if (p) {
+      cta.disabled = true;
+      try {
+        p.prompt();
+        await p.userChoice;
+        window.__deferredPrompt = null;
+      } catch (e) {}
+      cta.disabled = false;
+      goNext();
+      return;
+    }
+    // Нативного prompt нет — показываем инструкцию для браузера.
+    textEl.textContent = manualInstallHint();
+    cta.textContent = "Понятно";
+    cta.onclick = goNext;
   };
 
-  document.getElementById("onboardClose").onclick = () => {
-    if (canUsePush()) showPushStep(base);
-    else finishOnboarding(base);
-  };
-
+  closeBtn.onclick = goNext;
   document.getElementById("onboard").hidden = false;
 }
 
 function startOnboarding(base) {
-  // Шаг 1 (PWA): только если не standalone И браузер даёт API установки.
-  if (!isStandalone() && deferredPrompt) {
+  // Шаг 1 (PWA) — всегда, если ещё не установлено как приложение.
+  if (!isStandalone()) {
     showPwaStep(base);
   } else if (canUsePush()) {
     showPushStep(base);
