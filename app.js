@@ -76,6 +76,107 @@ async function subscribePush(tunnelBase) {
   return sub;
 }
 
+/* ── Определение браузера ────────────────────────────────────────────────── */
+function detectBrowser() {
+  const ua = navigator.userAgent;
+  const isIOS = /iPad|iPhone|iPod/.test(ua)
+    || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/.test(ua);
+  const isSafari = /Safari\//.test(ua)
+    && !/Chrome|Chromium|Edg\/|OPR\/|Firefox\//.test(ua);
+  const isFirefox = /Firefox\//.test(ua);
+  const isEdge    = /Edg\//.test(ua);
+  const isOpera   = /OPR\//.test(ua);
+  const isSamsung = /SamsungBrowser/.test(ua);
+  const isChrome  = /Chrome\//.test(ua) && !isEdge && !isOpera && !isSamsung;
+
+  if (isIOS) {
+    if (isSafari) return {
+      id: "ios-safari", icon: "🧭",
+      name: "Safari на iPhone / iPad",
+      title: "Установите приложение",
+      hint: "Чат удобнее в приложении. Нажмите «Поделиться» (квадрат со стрелкой вверх) → «На экран Домой»."
+    };
+    return {
+      id: "ios-other", icon: "📱",
+      name: "iPhone / iPad",
+      title: "Установка только из Safari",
+      hint: "Откройте эту страницу в Safari → «Поделиться» → «На экран Домой». В других браузерах на iOS установка недоступна."
+    };
+  }
+
+  if (isAndroid) {
+    if (isSamsung) return {
+      id: "android-samsung", icon: "🌐",
+      name: "Samsung Internet",
+      title: "Установите приложение",
+      hint: "Чат удобнее в приложении. Нажмите ☰ в правом нижнем углу → «Добавить страницу» → «На главный экран»."
+    };
+    if (isFirefox) return {
+      id: "android-firefox", icon: "🦊",
+      name: "Firefox на Android",
+      title: "Установите приложение",
+      hint: "Чат удобнее в приложении. Нажмите ⋮ в правом верхнем углу → «Установить»."
+    };
+    if (isOpera) return {
+      id: "android-opera", icon: "🎭",
+      name: "Opera на Android",
+      title: "Установите приложение",
+      hint: "Чат удобнее в приложении. Меню → «Добавить на главный экран»."
+    };
+    if (isChrome || isEdge) return {
+      id: "android-chrome", icon: "🌐",
+      name: "Chrome на Android",
+      title: "Установите приложение",
+      hint: "Чат удобнее в приложении. Нажмите ⋮ в правом верхнем углу → «Установить приложение»."
+    };
+    return {
+      id: "android-other", icon: "📱",
+      name: "Android",
+      title: "Установите приложение",
+      hint: "Чат удобнее в приложении. Откройте меню браузера → «Установить приложение» или «На главный экран»."
+    };
+  }
+
+  // Desktop
+  if (isSafari) return {
+    id: "mac-safari", icon: "🧭",
+    name: "Safari на macOS",
+    title: "Установите приложение",
+    hint: "Чат удобнее в приложении. Меню «Файл» → «Добавить в Dock»."
+  };
+  if (isFirefox) return {
+    id: "firefox-desktop", icon: "🦊",
+    name: "Firefox",
+    title: "Установка недоступна",
+    hint: "Firefox на компьютере не поддерживает установку приложений. Откройте эту страницу в Chrome или Edge — там можно установить."
+  };
+  if (isEdge) return {
+    id: "edge-desktop", icon: "🌊",
+    name: "Microsoft Edge",
+    title: "Установите приложение",
+    hint: "Чат удобнее в приложении. Нажмите значок установки справа в адресной строке. Если его нет — меню ⋯ → «Приложения» → «Установить этот сайт как приложение»."
+  };
+  if (isOpera) return {
+    id: "opera-desktop", icon: "🎭",
+    name: "Opera",
+    title: "Установите приложение",
+    hint: "Чат удобнее в приложении. В адресной строке слева — иконка «Установить». Если её нет — меню → «Установить»."
+  };
+  if (isChrome) return {
+    id: "chrome-desktop", icon: "🌐",
+    name: "Google Chrome",
+    title: "Установите приложение",
+    hint: "Чат удобнее в приложении. Нажмите значок установки справа в адресной строке. Если его нет — меню ⋮ → «Установить приложение»."
+  };
+  return {
+    id: "other", icon: "🌐",
+    name: "браузер",
+    title: "Установите приложение",
+    hint: "Чат удобнее в приложении. Откройте меню браузера → «Установить приложение» или «Добавить на главный экран»."
+  };
+}
+
 /* ── Онбординг ───────────────────────────────────────────────────────────── */
 function isStandalone() {
   return matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -85,21 +186,6 @@ function canUsePush() {
   return ("serviceWorker" in navigator)
       && ("PushManager" in window)
       && Notification.permission !== "denied";
-}
-
-function manualInstallHint() {
-  const ua = navigator.userAgent;
-  const isIOS = /iPad|iPhone|iPod/.test(ua)
-    || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const isFirefox = /Firefox\//.test(ua);
-  const isMacSafari = /Safari\//.test(ua)
-    && !/Chrome|Chromium|Edg\//.test(ua)
-    && !isFirefox
-    && /Macintosh/.test(ua);
-  if (isIOS) return "Нажмите «Поделиться» → «На экран Домой».";
-  if (isMacSafari) return "Меню «Файл» → «Добавить в Dock».";
-  if (isFirefox) return "Меню ⋮ → «Установить».";
-  return "Меню браузера (⋮) → «Установить приложение» или «Добавить на главный экран».";
 }
 
 function showRedirectProgress() {
@@ -117,6 +203,8 @@ async function finishOnboarding(base) {
 function showPushStep(base) {
   if (!canUsePush()) { finishOnboarding(base); return; }
 
+  document.getElementById("onboardIcon").hidden = true;
+  document.getElementById("onboardSub").hidden = true;
   document.getElementById("onboardTitle").textContent = "Уведомления";
   document.getElementById("onboardText").textContent =
     "Сообщим, когда оператор ответит. Можно отключить в любой момент.";
@@ -143,24 +231,30 @@ function showPushStep(base) {
 }
 
 function showPwaStep(base) {
-  const titleEl = document.getElementById("onboardTitle");
-  const textEl  = document.getElementById("onboardText");
-  const cta     = document.getElementById("onboardCta");
-  const closeBtn = document.getElementById("onboardClose");
-
   const goNext = () => {
     if (canUsePush()) showPushStep(base);
     else finishOnboarding(base);
   };
 
-  titleEl.textContent = "Установите приложение";
-  textEl.textContent = "Так чат будет открываться с рабочего стола — как обычное приложение.";
-  cta.disabled = false;
-  cta.textContent = "Установить";
+  const titleEl  = document.getElementById("onboardTitle");
+  const subEl    = document.getElementById("onboardSub");
+  const textEl   = document.getElementById("onboardText");
+  const iconEl   = document.getElementById("onboardIcon");
+  const cta      = document.getElementById("onboardCta");
+  const closeBtn = document.getElementById("onboardClose");
 
-  cta.onclick = async () => {
-    const p = dp();
-    if (p) {
+  const browser = detectBrowser();
+  const p = dp();
+
+  if (p) {
+    // Нативный prompt доступен — просто кнопка, без инструкции
+    iconEl.hidden = true;
+    subEl.hidden = true;
+    titleEl.textContent = "Установите приложение";
+    textEl.textContent = "Чат удобнее в приложении: открывается с рабочего стола, выглядит как обычное, присылает уведомления о новых сообщениях.";
+    cta.textContent = "Установить";
+    cta.disabled = false;
+    cta.onclick = async () => {
       cta.disabled = true;
       try {
         p.prompt();
@@ -169,20 +263,25 @@ function showPwaStep(base) {
       } catch (e) {}
       cta.disabled = false;
       goNext();
-      return;
-    }
-    // Нативного prompt нет — показываем инструкцию для браузера.
-    textEl.textContent = manualInstallHint();
+    };
+  } else {
+    // Нативного prompt нет — показываем индивидуальную инструкцию
+    iconEl.hidden = false;
+    iconEl.textContent = browser.icon;
+    subEl.hidden = false;
+    subEl.textContent = browser.name;
+    titleEl.textContent = browser.title;
+    textEl.textContent = browser.hint;
     cta.textContent = "Понятно";
+    cta.disabled = false;
     cta.onclick = goNext;
-  };
+  }
 
   closeBtn.onclick = goNext;
   document.getElementById("onboard").hidden = false;
 }
 
 function startOnboarding(base) {
-  // Шаг 1 (PWA) — всегда, если ещё не установлено как приложение.
   if (!isStandalone()) {
     showPwaStep(base);
   } else if (canUsePush()) {
