@@ -1,4 +1,4 @@
-// app.js — статус туннеля с GH Pages (PWA)
+// app.js — статусная страница-привратник для chat
 const OWNER  = "unxzst404";
 const REPO   = "chatterz";
 const FILE   = "chat-status.json";
@@ -7,10 +7,15 @@ const BRANCH = "main";
 const API_URL = `https://api.github.com/repos/${OWNER}/${REPO}/contents/${FILE}?ref=${BRANCH}`;
 const RAW_URL = `https://raw.githubusercontent.com/${OWNER}/${REPO}/${BRANCH}/${FILE}`;
 
-const POLL_MS    = 60_000;       // опрос статуса
-const STALE_SEC  = 5 * 60;       // файл старше 5 мин → «возможно устарел»
-const LIVE_TTL   = 5_000;        // таймаут live-проверки /api/health
-const API_TTL    = 8_000;        // таймаут запроса к GitHub API
+const POLL_MS        = 10_000;   // опрос статуса
+const LIVE_TTL       = 5_000;    // таймаут /api/health
+const REDIRECT_DELAY = 2_500;    // показ «Переходим…» перед редиректом
+const STALE_SEC      = 15 * 60;  // «свежесть» файла, если live-check не прошёл
+const FRESH_EVERY    = 5 * 60;   // как часто дёргать GitHub API (свежие данные)
+const API_TTL        = 8_000;
+
+let redirecting = false;
+let lastFreshAt = 0;
 
 async function fetchFresh() {
   const ctrl = new AbortController();
@@ -48,12 +53,26 @@ async function checkTunnel(url) {
   }
 }
 
+function plural(n, one, few, many) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+
 function agoText(ts) {
   const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
   if (s < 60) return "только что";
-  if (s < 3600) return Math.floor(s / 60) + " мин назад";
-  if (s < 86400) return Math.floor(s / 3600) + " ч назад";
-  return Math.floor(s / 86400) + " д назад";
+  if (s < 3600) {
+    const m = Math.floor(s / 60);
+    return m + " " + plural(m, "минуту", "минуты", "минут") + " назад";
+  }
+  if (s < 86400) {
+    const h = Math.floor(s / 3600);
+    return h + " " + plural(h, "час", "часа", "часов") + " назад";
+  }
+  const d = Math.floor(s / 86400);
+  return d + " " + plural(d, "день", "дня", "дней") + " назад";
 }
 
 function safeBase(u) {
@@ -62,112 +81,82 @@ function safeBase(u) {
     : null;
 }
 
-function render(st) {
-  const wrap   = document.getElementById("statusWrap");
-  const badge  = document.getElementById("statusBadge");
-  const detail = document.getElementById("statusDetail");
-  const btn    = document.getElementById("openBtn");
+function render(state, badge, detail) {
+  document.getElementById("statusWrap").dataset.state = state;
+  document.getElementById("statusBadge").textContent = badge;
+  document.getElementById("statusDetail").textContent = detail || "";
+}
+
+function scheduleRedirect(url) {
+  if (redirecting) return;
+  redirecting = true;
+  render("on", "Чат доступен", "Переходим…");
+  document.getElementById("progress").hidden = false;
+  setTimeout(() => { location.replace(url); }, REDIRECT_DELAY);
+}
+
+async function tick() {
+  if (redirecting) return;
+
+  // Свежие данные через GitHub API — раз в FRESH_EVERY (лимит 60/час).
+  // Обычно — кэш raw.githubusercontent (быстро, но CDN-лаг до ~5 мин).
+  let st = null;
+  const now = Date.now();
+  if (now - lastFreshAt > FRESH_EVERY * 1000) {
+    st = await fetchFresh();
+    if (st) lastFreshAt = now;
+  }
+  if (!st) st = await fetchCached();
 
   if (!st) {
-    wrap.dataset.state = "off";
-    badge.textContent = "нет данных";
-    detail.textContent = "не удалось получить статус";
-    btn.disabled = true;
-    return;
-  }
-
-  const base = safeBase(st.url);
-  const age  = (Date.now() / 1000) - st.updated;
-  const ago  = agoText(st.updated);
-
-  // Live-проверка — самый точный сигнал. Если туннель не отвечает,
-  // даже если в файле «on» — показываем «недоступен».
-  if (st._live === false) {
-    wrap.dataset.state = "off";
-    badge.textContent = "недоступен";
-    detail.textContent = "туннель не отвечает";
-    btn.disabled = true;
-    return;
-  }
-
-  if (st.state === "on" && base) {
-    if (st._live === true) {
-      wrap.dataset.state = "on";
-      badge.textContent = "доступен";
-      detail.textContent = "туннель отвечает";
-      btn.disabled = false;
-      btn.onclick = () => location.href = base + "/chat";
-      return;
-    }
-    if (age < STALE_SEC) {
-      wrap.dataset.state = "on";
-      badge.textContent = "доступен";
-      detail.textContent = "обновлено " + ago;
-      btn.disabled = false;
-      btn.onclick = () => location.href = base + "/chat";
-      return;
-    }
-    wrap.dataset.state = "warn";
-    badge.textContent = "возможно устарел";
-    detail.textContent = "последнее обновление " + ago;
-    btn.disabled = false;
-    btn.onclick = () => location.href = base + "/chat";
+    render("off", "Сервер недоступен",
+           "Не удалось получить статус. Попробуем ещё раз…");
     return;
   }
 
   if (st.state === "wait") {
-    wrap.dataset.state = "warn";
-    badge.textContent = "поднимается";
-    detail.textContent = "туннель запускается, попробуйте позже";
-    btn.disabled = true;
+    render("wait", "Сервер запускается",
+           "Обычно занимает до 30 секунд. Страница обновится сама.");
     return;
   }
 
-  wrap.dataset.state = "off";
-  badge.textContent = "недоступен";
-  detail.textContent = "последнее состояние " + ago;
-  btn.disabled = true;
-}
-
-async function tick() {
-  const st = await fetchCached();
-  if (st && st.state === "on" && st.url) {
-    const base = safeBase(st.url);
-    if (base) st._live = await checkTunnel(base + "/api/health");
+  if (st.state !== "on") {
+    render("off", "Сервер недоступен",
+           "Был в сети " + agoText(st.updated) + ". Страница обновится сама.");
+    return;
   }
-  render(st);
-}
 
-async function refreshNow() {
-  const btn = document.getElementById("refreshBtn");
-  const orig = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = "…";
-  try {
-    const st = (await fetchFresh()) || (await fetchCached());
-    if (st && st.state === "on" && st.url) {
-      const base = safeBase(st.url);
-      if (base) st._live = await checkTunnel(base + "/api/health");
-    }
-    render(st);
-  } finally {
-    setTimeout(() => {
-      btn.disabled = false;
-      btn.textContent = orig;
-    }, 500);
+  const base = safeBase(st.url);
+  if (!base) {
+    render("off", "Сервер недоступен", "Некорректный адрес туннеля.");
+    return;
+  }
+
+  const live = await checkTunnel(base + "/api/health");
+  if (live) {
+    scheduleRedirect(base + "/chat");
+    return;
+  }
+
+  const age = (Date.now() / 1000) - st.updated;
+  if (age > STALE_SEC) {
+    render("off", "Сервер недоступен",
+           "Был в сети " + agoText(st.updated) + ". Страница обновится сама.");
+  } else {
+    render("wait", "Сервер не отвечает",
+           "Возможно, туннель только что сменился. Обновим через несколько секунд.");
   }
 }
-
-document.getElementById("refreshBtn").onclick = refreshNow;
 
 tick();
-setInterval(() => {
-  if (document.visibilityState === "visible") tick();
-}, POLL_MS);
+setInterval(tick, POLL_MS);
 
-/* Одноразовая чистка: снимаем ранее зарегистрированные Service Worker
-   (остались от попытки Web Push). Ничего не кеширует и не мешает.
-   Если у пользователя их не было — просто пустой проход. */
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && !redirecting) tick();
+});
+
+/* Одноразовая чистка ранее зарегистрированных Service Worker
+   (остались от попытки Web Push). Ничего не кеширует и не мешает. */
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.getRegistrations()
     .then(regs => regs.forEach(r => r.unregister().catch(() => {})))
