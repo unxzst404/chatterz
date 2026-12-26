@@ -7,16 +7,75 @@ const BRANCH = "main";
 const API_URL = `https://api.github.com/repos/${OWNER}/${REPO}/contents/${FILE}?ref=${BRANCH}`;
 const RAW_URL = `https://raw.githubusercontent.com/${OWNER}/${REPO}/${BRANCH}/${FILE}`;
 
-const POLL_MS        = 10_000;   // опрос статуса
-const LIVE_TTL       = 5_000;    // таймаут /api/health
-const REDIRECT_DELAY = 2_500;    // показ «Переходим…» перед редиректом
-const STALE_SEC      = 15 * 60;  // «свежесть» файла, если live-check не прошёл
-const FRESH_EVERY    = 5 * 60;   // как часто дёргать GitHub API (свежие данные)
+const POLL_MS        = 10_000;
+const LIVE_TTL       = 5_000;
+const REDIRECT_DELAY = 2_500;
+const STALE_SEC      = 15 * 60;
+const FRESH_EVERY    = 5 * 60;
 const API_TTL        = 8_000;
 
 let redirecting = false;
 let lastFreshAt = 0;
 
+/* ── Web Push: SW + подписка ─────────────────────────────────────────────── */
+function urlB64ToU8(s) {
+  const pad = "=".repeat((4 - s.length % 4) % 4);
+  const b64 = (s + pad).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(b64);
+  const u = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) u[i] = raw.charCodeAt(i);
+  return u;
+}
+
+function b64urlEncode(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function ensureSW() {
+  if (!("serviceWorker" in navigator)) return null;
+  try {
+    const reg = await navigator.serviceWorker.register("sw.js", { scope: "./" });
+    await navigator.serviceWorker.ready;
+    return reg;
+  } catch (e) {
+    return null;
+  }
+}
+
+/* Вызывается из онбординга (J7). Готова к использованию. */
+async function subscribePush(tunnelBase) {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    throw new Error("Браузер не поддерживает push");
+  }
+  if (Notification.permission === "denied") {
+    throw new Error("Уведомления запрещены в настройках браузера");
+  }
+  if (Notification.permission !== "granted") {
+    const p = await Notification.requestPermission();
+    if (p !== "granted") throw new Error("Разрешение не выдано");
+  }
+
+  const reg = await ensureSW();
+  if (!reg) throw new Error("Service Worker не зарегистрирован");
+
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const kr = await fetch(tunnelBase + "/api/vapid-key", { cache: "no-store" });
+    if (!kr.ok) throw new Error("VAPID-ключ недоступен (" + kr.status + ")");
+    const { key } = await kr.json();
+    if (!key) throw new Error("VAPID-ключ пустой");
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlB64ToU8(key),
+    });
+  }
+  return sub;
+}
+
+/* ── Статус туннеля ──────────────────────────────────────────────────────── */
 async function fetchFresh() {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), API_TTL);
@@ -87,19 +146,31 @@ function render(state, badge, detail) {
   document.getElementById("statusDetail").textContent = detail || "";
 }
 
-function scheduleRedirect(url) {
+async function redirectToChat(base) {
+  let hash = "";
+  try {
+    const reg = await ensureSW();
+    if (reg) {
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        hash = "#psub=" + b64urlEncode(JSON.stringify(sub.toJSON()));
+      }
+    }
+  } catch (e) {}
+  location.replace(base + "/chat" + hash);
+}
+
+function scheduleRedirect(base) {
   if (redirecting) return;
   redirecting = true;
   render("on", "Чат доступен", "Переходим…");
   document.getElementById("progress").hidden = false;
-  setTimeout(() => { location.replace(url); }, REDIRECT_DELAY);
+  setTimeout(() => { redirectToChat(base); }, REDIRECT_DELAY);
 }
 
 async function tick() {
   if (redirecting) return;
 
-  // Свежие данные через GitHub API — раз в FRESH_EVERY (лимит 60/час).
-  // Обычно — кэш raw.githubusercontent (быстро, но CDN-лаг до ~5 мин).
   let st = null;
   const now = Date.now();
   if (now - lastFreshAt > FRESH_EVERY * 1000) {
@@ -134,7 +205,7 @@ async function tick() {
 
   const live = await checkTunnel(base + "/api/health");
   if (live) {
-    scheduleRedirect(base + "/chat");
+    scheduleRedirect(base);
     return;
   }
 
@@ -148,17 +219,12 @@ async function tick() {
   }
 }
 
+/* Тихо регистрируем SW — без запроса разрешения на уведомления. */
+ensureSW();
+
 tick();
 setInterval(tick, POLL_MS);
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && !redirecting) tick();
 });
-
-/* Одноразовая чистка ранее зарегистрированных Service Worker
-   (остались от попытки Web Push). Ничего не кеширует и не мешает. */
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.getRegistrations()
-    .then(regs => regs.forEach(r => r.unregister().catch(() => {})))
-    .catch(() => {});
-}
