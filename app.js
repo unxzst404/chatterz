@@ -1,4 +1,4 @@
-// app.js — статусная страница-привратник для chat
+// app.js — статусная страница-привратник + онбординг (PWA → Push)
 const OWNER  = "unxzst404";
 const REPO   = "chatterz";
 const FILE   = "chat-status.json";
@@ -16,6 +16,12 @@ const API_TTL        = 8_000;
 
 let redirecting = false;
 let lastFreshAt = 0;
+let deferredPrompt = null;
+
+window.addEventListener("beforeinstallprompt", e => {
+  e.preventDefault();
+  deferredPrompt = e;
+});
 
 /* ── Web Push: SW + подписка ─────────────────────────────────────────────── */
 function urlB64ToU8(s) {
@@ -45,7 +51,6 @@ async function ensureSW() {
   }
 }
 
-/* Вызывается из онбординга (J7). Готова к использованию. */
 async function subscribePush(tunnelBase) {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
     throw new Error("Браузер не поддерживает push");
@@ -73,6 +78,98 @@ async function subscribePush(tunnelBase) {
     });
   }
   return sub;
+}
+
+/* ── Онбординг ───────────────────────────────────────────────────────────── */
+function isStandalone() {
+  return matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+}
+
+function canUsePush() {
+  return ("serviceWorker" in navigator)
+      && ("PushManager" in window)
+      && Notification.permission !== "denied";
+}
+
+function showRedirectProgress() {
+  render("on", "Чат доступен", "Переходим…");
+  document.getElementById("progress").hidden = false;
+}
+
+async function finishOnboarding(base) {
+  localStorage.nl_onboarded = "1";
+  document.getElementById("onboard").hidden = true;
+  showRedirectProgress();
+  setTimeout(() => { redirectToChat(base); }, REDIRECT_DELAY);
+}
+
+function showPushStep(base) {
+  if (!canUsePush()) { finishOnboarding(base); return; }
+
+  document.getElementById("onboardTitle").textContent = "Уведомления";
+  document.getElementById("onboardText").textContent =
+    "Сообщим, когда оператор ответит. Можно отключить в любой момент.";
+
+  const cta = document.getElementById("onboardCta");
+  cta.disabled = false;
+  cta.textContent = "Включить уведомления";
+  cta.onclick = async () => {
+    cta.disabled = true;
+    const orig = cta.textContent;
+    cta.textContent = "…";
+    try {
+      await subscribePush(base);
+    } catch (e) {
+      console.warn("[onboard] push failed:", e);
+    }
+    cta.textContent = orig;
+    cta.disabled = false;
+    finishOnboarding(base);
+  };
+
+  document.getElementById("onboardClose").onclick = () => finishOnboarding(base);
+  document.getElementById("onboard").hidden = false;
+}
+
+function showPwaStep(base) {
+  document.getElementById("onboardTitle").textContent = "Установите приложение";
+  document.getElementById("onboardText").textContent =
+    "Так чат будет открываться с рабочего стола — как обычное приложение.";
+
+  const cta = document.getElementById("onboardCta");
+  cta.disabled = false;
+  cta.textContent = "Установить";
+  cta.onclick = async () => {
+    cta.disabled = true;
+    try {
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        await deferredPrompt.userChoice;
+        deferredPrompt = null;
+      }
+    } catch (e) {}
+    cta.disabled = false;
+    if (canUsePush()) showPushStep(base);
+    else finishOnboarding(base);
+  };
+
+  document.getElementById("onboardClose").onclick = () => {
+    if (canUsePush()) showPushStep(base);
+    else finishOnboarding(base);
+  };
+
+  document.getElementById("onboard").hidden = false;
+}
+
+function startOnboarding(base) {
+  // Шаг 1 (PWA): только если не standalone И браузер даёт API установки.
+  if (!isStandalone() && deferredPrompt) {
+    showPwaStep(base);
+  } else if (canUsePush()) {
+    showPushStep(base);
+  } else {
+    finishOnboarding(base);
+  }
 }
 
 /* ── Статус туннеля ──────────────────────────────────────────────────────── */
@@ -163,8 +260,12 @@ async function redirectToChat(base) {
 function scheduleRedirect(base) {
   if (redirecting) return;
   redirecting = true;
-  render("on", "Чат доступен", "Переходим…");
-  document.getElementById("progress").hidden = false;
+
+  if (localStorage.nl_onboarded !== "1") {
+    startOnboarding(base);
+    return;
+  }
+  showRedirectProgress();
   setTimeout(() => { redirectToChat(base); }, REDIRECT_DELAY);
 }
 
@@ -219,9 +320,7 @@ async function tick() {
   }
 }
 
-/* Тихо регистрируем SW — без запроса разрешения на уведомления. */
 ensureSW();
-
 tick();
 setInterval(tick, POLL_MS);
 
