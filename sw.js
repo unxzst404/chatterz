@@ -2,6 +2,10 @@
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 
+// Chrome installability criteria требуют fetch-обработчик в SW.
+// Пустой passthrough — запросы идут в сеть как обычно, ничего не кешируем.
+self.addEventListener("fetch", () => {});
+
 self.addEventListener("push", e => {
   let data = {};
   try { data = e.data ? e.data.json() : {}; }
@@ -25,7 +29,6 @@ self.addEventListener("notificationclick", e => {
   e.waitUntil((async () => {
     let target = null;
 
-    // Свежий URL туннеля — same-origin запрос к GH
     try {
       const r = await fetch("chat-status.json", { cache: "no-store" });
       if (r.ok) {
