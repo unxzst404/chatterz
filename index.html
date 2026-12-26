@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ночная линия — приватный чат</title>
+<title>Ночная линия</title>
 <meta name="theme-color" content="#070B14">
 <meta name="description" content="Ночная линия — приватный чат с оператором в реальном времени.">
 
@@ -24,13 +24,12 @@
 
   <div class="status" id="statusWrap" data-state="init">
     <span class="dot"></span>
-    <span class="badge" id="statusBadge">проверяем…</span>
+    <span class="badge" id="statusBadge">проверяем соединение…</span>
     <span class="detail" id="statusDetail"></span>
   </div>
 
-  <div class="buttons">
-    <button class="open" id="openBtn" disabled>Открыть чат</button>
-    <button class="refresh" id="refreshBtn" title="Обновить статус" aria-label="Обновить статус">↻</button>
+  <div class="progress" id="progress" hidden>
+    <div class="progress-bar"></div>
   </div>
 </main>
 <script src="app.js"></script>
