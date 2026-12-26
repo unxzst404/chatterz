@@ -15,14 +15,6 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 
-<script>
-  window.__deferredPrompt = null;
-  window.addEventListener("beforeinstallprompt", e => {
-    e.preventDefault();
-    window.__deferredPrompt = e;
-  });
-</script>
-
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -44,9 +36,7 @@
 <div class="onboard" id="onboard" hidden>
   <div class="onboard-card">
     <button class="onboard-close" id="onboardClose" aria-label="Закрыть">✕</button>
-    <div class="onboard-icon" id="onboardIcon" hidden></div>
     <div class="onboard-title" id="onboardTitle"></div>
-    <div class="onboard-sub" id="onboardSub" hidden></div>
     <div class="onboard-text" id="onboardText"></div>
     <button class="onboard-cta" id="onboardCta"></button>
   </div>
