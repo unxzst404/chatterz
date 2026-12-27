@@ -78,8 +78,10 @@ export function plural(n, one, few, many) {
   return many;
 }
 
-/* «5 минут назад»; для неизвестного времени — пустая строка. */
-export function agoText(ts) {
+/* «5 минут назад»; дольше часа — точное время («в 18:59»), как просит
+   пользователь: «2 часа назад» не отличает 2:01 от 2:59. Для неизвестного
+   времени — пустая строка. */
+export function seenText(ts) {
   if (!Number.isFinite(ts) || ts <= 0) return "";
   const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
   if (s < 60) return "только что";
@@ -87,12 +89,8 @@ export function agoText(ts) {
     const m = Math.floor(s / 60);
     return m + " " + plural(m, "минуту", "минуты", "минут") + " назад";
   }
-  if (s < 86400) {
-    const h = Math.floor(s / 3600);
-    return h + " " + plural(h, "час", "часа", "часов") + " назад";
-  }
-  const d = Math.floor(s / 86400);
-  return d + " " + plural(d, "день", "дня", "дней") + " назад";
+  return "в " + new Date(ts * 1000).toLocaleTimeString("ru-RU",
+    { hour: "2-digit", minute: "2-digit" });
 }
 
 /* Адрес туннеля годится только https:// — без завершающего слэша. */

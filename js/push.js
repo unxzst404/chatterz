@@ -1,5 +1,5 @@
 // js/push.js — Service Worker и подписка на Web Push (только для мобильных).
-import { sameB64Url, urlB64ToU8 } from "./b64url.js";
+import { b64urlEncode, sameB64Url, urlB64ToU8 } from "./b64url.js";
 import { IS_MOBILE } from "./device.js";
 
 export async function ensureSW() {
@@ -48,21 +48,37 @@ export async function currentSubscription(reg, tunnelBase) {
   return subscribeFresh(reg, tunnelBase);
 }
 
-export async function subscribePush(tunnelBase) {
+/* Подписка на уведомления без вопросов к посетителю. Разрешение должно уже
+   быть выдано (браузер запоминает его) — проверяем это на каждом визите:
+   если разрешение отозвали, подписку подчищаем. */
+export async function syncSubscription(tunnelBase) {
   if (!IS_MOBILE || !("serviceWorker" in navigator) || !("PushManager" in window)) {
-    throw new Error("Браузер не поддерживает push");
-  }
-  if (Notification.permission === "denied") {
-    throw new Error("Уведомления запрещены в настройках браузера");
+    return null;
   }
   if (Notification.permission !== "granted") {
-    const p = await Notification.requestPermission();
-    if (p !== "granted") throw new Error("Разрешение не выдано");
+    const reg = await ensureSW();
+    if (reg) {
+      const sub = await reg.pushManager.getSubscription().catch(() => null);
+      if (sub) await sub.unsubscribe().catch(() => {});
+    }
+    return null;
   }
+  try {
+    const reg = await ensureSW();
+    if (!reg) return null;
+    return (await currentSubscription(reg, tunnelBase))
+        || await subscribeFresh(reg, tunnelBase);
+  } catch (e) {
+    return null;
+  }
+}
 
-  const reg = await ensureSW();
-  if (!reg) throw new Error("Service Worker не зарегистрирован");
-  return (await currentSubscription(reg, tunnelBase)) || subscribeFresh(reg, tunnelBase);
+/* Подписка на push передаётся чату в ссылке (#psub=...), чтобы он сам
+   зарегистрировал её на сервере — с чужого origin это сделать нельзя. */
+export async function pushHash(tunnelBase) {
+  const sub = await syncSubscription(tunnelBase);
+  if (!sub) return "";
+  return "#psub=" + b64urlEncode(JSON.stringify(sub.toJSON()));
 }
 
 /* На десктопе системных уведомлений нет. Если браузер подписывался раньше,
