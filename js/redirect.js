@@ -1,7 +1,7 @@
 // js/redirect.js — переход в чат, когда туннель доступен.
-import { REDIRECT_DELAY_MS } from "./config.js";
-import { pushHash } from "./push.js";
-import { render, checkTunnel } from "./status.js";
+import { REDIRECT_DELAY_MS } from "./config.js?v=2026-12-27.2";
+import { pushHash } from "./push.js?v=2026-12-27.2";
+import { render, checkTunnel } from "./status.js?v=2026-12-27.2";
 
 const el = id => document.getElementById(id);
 
@@ -16,7 +16,9 @@ export const isRedirecting = () => redirecting;
 
 export function showRedirectProgress() {
   render("on", "Чат доступен", "Переходим в чат…");
-  el("progress").hidden = false;
+  const p = el("progress");
+  p.hidden = false;
+  p.classList.add("done");
 }
 
 /* Туннель был доступен, когда страница его проверяла, но за время ожидания
@@ -33,12 +35,14 @@ async function go(base) {
     return;
   }
   redirecting = false;
-  el("progress").hidden = true;
+  const p = el("progress");
+  p.hidden = true;
+  p.classList.remove("done");
   if (onLost) onLost();
 }
 
-/* Сервер доступен — открываем чат (онбординга больше нет: разрешение на
-   уведомления проверяется молча на каждом визите). */
+/* Сервер доступен — открываем чат. Зелёный индикатор остаётся, пока
+   готовится переход (это занимает не меньше REDIRECT_DELAY_MS). */
 export function scheduleRedirect(base) {
   if (redirecting) return;
   redirecting = true;

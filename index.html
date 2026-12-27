@@ -15,16 +15,16 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2026-12-27.2">
 </head>
 <body>
 <main class="card">
   <h1>Ночная линия</h1>
   <p class="sub">Приватный чат с оператором</p>
 
-  <div class="status" id="statusWrap" data-state="init">
+  <div class="status" id="statusWrap" data-state="wait">
     <span class="dot"></span>
-    <span class="badge" id="statusBadge">проверяем соединение…</span>
+    <span class="badge" id="statusBadge">Ожидание…</span>
     <span class="detail" id="statusDetail"></span>
   </div>
 
@@ -33,6 +33,15 @@
   </div>
 </main>
 
-<script type="module" src="app.js"></script>
+<!-- Предупреждение об уведомлениях: пока оно открыто, статус не проверяется -->
+<div class="notice" id="notice" hidden role="alert">
+  <div class="notice-text" id="noticeText">Уведомления выключены: вы не узнаете, когда сервер включится.</div>
+  <div class="notice-actions">
+    <button class="notice-btn ok" id="noticeOk" aria-label="Включить уведомления">✓</button>
+    <button class="notice-btn no" id="noticeClose" aria-label="Продолжить без уведомлений">✕</button>
+  </div>
+</div>
+
+<script type="module" src="app.js?v=2026-12-27.2"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 // js/status.js — чтение статуса сервера и его отображение на странице.
 import {
   API_URL, RAW_URL, API_TIMEOUT_MS, HEALTH_TIMEOUT_MS, FRESH_EVERY_SEC
-} from "./config.js";
+} from "./config.js?v=2026-12-27.2";
 
 const el = id => document.getElementById(id);
 

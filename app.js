@@ -1,73 +1,144 @@
 // app.js — статусная страница: следит за сервером и сама открывает чат.
-import { ACTIVE_POLL_MS, IDLE_POLL_MS } from "./js/config.js";
-import { readStatus, render, plural, safeBase, checkTunnel, seenText } from "./js/status.js";
-import { isRedirecting, scheduleRedirect, onRedirectLost } from "./js/redirect.js";
-import { cleanupDesktop } from "./js/push.js";
+import { INTRO_MS, CYCLE_MS, IDLE_MS } from "./js/config.js?v=2026-12-27.2";
+import { readStatus, render, safeBase, checkTunnel, seenText } from "./js/status.js?v=2026-12-27.2";
+import { isRedirecting, scheduleRedirect, onRedirectLost } from "./js/redirect.js?v=2026-12-27.2";
+import { pushSupported, notificationsOn, openNotice } from "./js/notice.js?v=2026-12-27.2";
+import { cleanupDesktop } from "./js/push.js?v=2026-12-27.2";
 
-const ACTIVE = Math.round(ACTIVE_POLL_MS / 1000);
-const IDLE = Math.round(IDLE_POLL_MS / 60000);
+const el = id => document.getElementById(id);
 
-function everyText(ms) {
-  const s = Math.round(ms / 1000);
-  return "каждые " + s + " " + plural(s, "секунду", "секунды", "секунд");
+/* Красный индикатор: проверка ещё не началась или остановлена. */
+const BADGE_WAIT = "Ожидание…";
+const BADGE_PAUSED = "Проверка на паузе";
+const TEXT_PAUSED = "Нажмите ✓, чтобы включить уведомления, или ✕, чтобы продолжить без них.";
+
+/* Жёлтый индикатор: идёт проверка, полоска проходит цикл. */
+const BADGE_CHECK = "Проверяем…";
+const BADGE_UNKNOWN = "Статус неизвестен";
+const TEXT_UNKNOWN = "Нет связи с GitHub | Обновление статуса…";
+const BADGE_OFF = "Сервер сейчас недоступен | Обновление статуса…";
+
+/* Время, когда сервер последний раз был в сети, пишет сам сервер (last_on).
+   Если поля нет, остаётся время записи файла со статусом «в сети». */
+function seenAt(st) {
+  const ts = Number(st.last_on) || (st.state === "on" ? Number(st.updated) : 0);
+  return Number.isFinite(ts) && ts > 0 ? ts : 0;
 }
 
-const EVERY_ACTIVE = everyText(ACTIVE_POLL_MS);
-const EVERY_IDLE = "раз в " + IDLE + " " + plural(IDLE, "минуту", "минуты", "минут");
-
-/* Сервер доступен только через туннель, поэтому у страницы два состояния:
-   чат открывается — или сервер сейчас недоступен. Пока статус не получен,
-   утверждать ничего нельзя: возможно, нет связи у самого посетителя. */
-const UNKNOWN_BADGE = "Статус неизвестен";
-const UNKNOWN_TEXT = "Не получилось связаться с GitHub, где хранится статус сервера. "
-  + "Проверяем " + EVERY_ACTIVE + ".";
-
-function offline(st, every) {
-  // когда сервер был в сети, известно только если он сам передавал «в сети»:
-  // время записи статуса «выключен» или «запускается» этим не является
-  const seen = st && st.last_on ? seenText(st.last_on) : "";
-  render("off", "Сервер сейчас недоступен",
-    (seen ? "Последний раз сервер был в сети " + seen + ". " : "")
-    + "Проверяем " + every + ": как только сервер включится, вам придёт уведомление.");
+function offText(st) {
+  const seen = seenText(seenAt(st));
+  return {
+    badge: seen ? "Был в сети " + seen + " | Обновление статуса…" : BADGE_OFF,
+    detail: notificationsOn()
+      ? "Как только сервер включится, вам придёт уведомление."
+      : "Уведомления не включены: страница проверит статус сама, пока открыта.",
+  };
 }
 
-let timer = null;
+/* Один цикл: запрос статуса, при «в сети» — проверка туннеля; полоска идёт
+   всё время цикла, а следующий запрос отправляется не раньше, чем через
+   CYCLE_MS после начала текущего. */
+let ready = false;      // страница появилась, окно уведомлений закрыто
+let lastCheckAt = 0;   // начало последнего цикла
+let timer = null;      // таймер следующего цикла
+let running = false;   // цикл идёт: ждём ответ GitHub или сервера
+let paused = false;    // открыто предупреждение об уведомлениях
+let shown = false;     // на странице уже есть текст о недоступном сервере
 
-/* Проверка редко в фоне и часто на открытой вкладке: пока посетитель смотрит
-   на страницу, ей нужен свежий статус; свёрнутой — достаточно редкой,
-   чтобы вовремя заметить включение сервера. */
-function schedulePoll() {
-  if (timer) clearInterval(timer);
-  const ms = document.hidden ? IDLE_POLL_MS : ACTIVE_POLL_MS;
-  timer = setInterval(tick, ms);
+/* Проверять статус можно только после появления страницы (событие focus
+   бывает и раньше) и пока не открыто окно уведомлений. */
+const idle = () => !ready || paused || isRedirecting();
+
+function startBar() {
+  const p = el("progress"), bar = p.firstElementChild;
+  p.hidden = false;
+  p.classList.remove("done");
+  p.style.setProperty("--cycle", CYCLE_MS + "ms");
+  bar.style.animation = "none";
+  void bar.offsetWidth;            // сброс, чтобы полоска пошла заново
+  bar.style.animation = "";
 }
 
-async function tick() {
-  if (isRedirecting()) return;
-  const every = document.hidden ? EVERY_IDLE : EVERY_ACTIVE;
+function stopBar(done) {
+  const p = el("progress");
+  p.classList.toggle("done", done);
+  if (!done) p.hidden = true;
+}
 
-  const st = await readStatus();
-  if (!st) {
-    if (!document.hidden) render("off", UNKNOWN_BADGE, UNKNOWN_TEXT);
-    return;
+function next() {
+  clearTimeout(timer);
+  timer = null;
+  if (idle()) return;
+  // открытой вкладке полоска должна пройти весь цикл, свёрнутой — редкий ритм
+  const wait = document.hidden ? IDLE_MS : Math.max(0, CYCLE_MS - (Date.now() - lastCheckAt));
+  timer = setTimeout(cycle, wait);
+}
+
+async function cycle() {
+  if (running || idle()) return;
+  clearTimeout(timer);
+  timer = null;
+  running = true;
+  lastCheckAt = Date.now();
+  startBar();
+  if (!shown) render("check", BADGE_CHECK, "");
+  try {
+    const st = await readStatus();
+    const base = st && st.state === "on" ? safeBase(st.url) : null;
+    if (base && await checkTunnel(base + "/api/health")) {
+      stopBar(true);
+      shown = false;
+      scheduleRedirect(base);      // зелёный индикатор и переход — в redirect.js
+      return;
+    }
+    shown = true;
+    const t = st ? offText(st) : { badge: BADGE_UNKNOWN, detail: TEXT_UNKNOWN };
+    render("check", t.badge, t.detail);
+  } finally {
+    running = false;
   }
-
-  const base = st.state === "on" ? safeBase(st.url) : null;
-  if (base && await checkTunnel(base + "/api/health")) {
-    scheduleRedirect(base);
-    return;
-  }
-  if (!document.hidden) offline(st, every);
+  next();
 }
 
-onRedirectLost(tick);
+/* Вход на страницу или возврат на вкладку: статус запрашивается сразу,
+   но не чаще одного раза в CYCLE_MS. */
+function enter() {
+  if (idle()) return;
+  if (Date.now() - lastCheckAt >= CYCLE_MS) cycle();
+  else if (!running) next();
+}
+
+function pause() {
+  paused = true;
+  clearTimeout(timer);
+  timer = null;
+  stopBar(false);
+  render("wait", BADGE_PAUSED, TEXT_PAUSED);
+}
+
+async function start() {
+  if (pushSupported() && !notificationsOn()) {
+    pause();
+    await openNotice();
+    paused = false;
+  }
+  ready = true;
+  enter();
+}
+
+onRedirectLost(() => {
+  // туннель пропал за время подготовки перехода — ждём на месте;
+  // следующий цикл отсчитывается от начала того, что нашёл сервер
+  shown = true;
+  render("check", BADGE_OFF, "");
+  next();
+});
+
 cleanupDesktop();
-tick();
-schedulePoll();
+setTimeout(start, INTRO_MS);
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") {
-    tick();          // возвращение на вкладку — проверка сразу
-  }
-  schedulePoll();    // и смена ритма: часто на открытой, редко в фоне
+  if (document.hidden) { if (!running) next(); }
+  else enter();
 });
+window.addEventListener("focus", enter);

@@ -1,6 +1,7 @@
 // js/push.js — Service Worker и подписка на Web Push (только для мобильных).
-import { b64urlEncode, sameB64Url, urlB64ToU8 } from "./b64url.js";
-import { IS_MOBILE } from "./device.js";
+import { HEALTH_TIMEOUT_MS } from "./config.js?v=2026-12-27.2";
+import { b64urlEncode, sameB64Url, urlB64ToU8 } from "./b64url.js?v=2026-12-27.2";
+import { IS_MOBILE } from "./device.js?v=2026-12-27.2";
 
 export async function ensureSW() {
   if (!IS_MOBILE || !("serviceWorker" in navigator)) return null;
@@ -14,13 +15,20 @@ export async function ensureSW() {
 }
 
 /* Публичный ключ сервера: им подписываются push-запросы, и он же хранится
-   в подписке браузера. */
+   в подписке браузера. Ждём ответа не дольше HEALTH_TIMEOUT_MS: без таймаута
+   затянутый ответ задержал бы переход в чат. */
 async function serverKey(tunnelBase) {
-  const kr = await fetch(tunnelBase + "/api/vapid-key", { cache: "no-store" });
-  if (!kr.ok) throw new Error("VAPID-ключ недоступен (" + kr.status + ")");
-  const { key } = await kr.json();
-  if (!key) throw new Error("VAPID-ключ пустой");
-  return key;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), HEALTH_TIMEOUT_MS);
+  try {
+    const r = await fetch(tunnelBase + "/api/vapid-key", { cache: "no-store", signal: ctrl.signal });
+    if (!r.ok) throw new Error("VAPID-ключ недоступен (" + r.status + ")");
+    const { key } = await r.json();
+    if (!key) throw new Error("VAPID-ключ пустой");
+    return key;
+  } finally {
+    clearTimeout(t);
+  }
 }
 
 function subscribeFresh(reg, tunnelBase) {
